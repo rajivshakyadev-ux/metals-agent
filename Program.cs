@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -64,10 +64,33 @@ catch (Exception ex)
 }
 
 // NEPSE
-var report = "NEPSE watchlist (52-week High / Low)";
+var report = "NEPSE watchlist (52-week High / All-time Low)";
+var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+async Task<string> AllTimeLow(string symbol)
+{
+    var data = await http.GetFromJsonAsync<JsonElement>(
+        "https://merolagani.com/handlers/TechnicalChartHandler.ashx" +
+        $"?type=get_advanced_chart&symbol={symbol}&resolution=1D" +
+        $"&rangeStartDate=946684800&rangeEndDate={now}" + // from year 2000
+        "&from=&isAdjust=1&currencyCode=NPR");
+
+    var times = data.GetProperty("t").EnumerateArray().Select(x => x.GetInt64()).ToArray();
+    var lows = data.GetProperty("l").EnumerateArray().Select(x => x.GetDecimal()).ToArray();
+
+    var min = lows.Select((price, i) => (price, i))
+                  .Where(x => x.price > 0)
+                  .MinBy(x => x.price);
+
+    DateTime Date(long t) => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime;
+
+    return $"{min.price:0.##} on {Date(times[min.i]):dd MMM yyyy} (data since {Date(times[0]):yyyy})";
+}
 
 foreach (var (symbol, eps) in stocks)
 {
+    report += $"\n\n{symbol}: ";
+
     try
     {
         var html = await http.GetStringAsync(
@@ -80,14 +103,24 @@ foreach (var (symbol, eps) in stocks)
             @"52 Week High-Low\s*:\s*([\d,.]+)\s*-\s*([\d,.]+)", RegexOptions.IgnoreCase);
         if (!ltp.Success || !range.Success) throw new Exception("data not found");
 
-        report += $"\n\n{symbol}: Rs {ltp.Groups[1].Value} | EPS {eps?.ToString() ?? "n/a"}" +
-                  $"\nH {range.Groups[1].Value} / L {range.Groups[2].Value}";
+        report += $"Rs {ltp.Groups[1].Value} | EPS {eps?.ToString() ?? "n/a"}" +
+                  $"\n52w H {range.Groups[1].Value}";
     }
     catch (Exception ex)
     {
-        report += $"\n\n{symbol}: not available ({ex.Message})";
+        report += $"price not available ({ex.Message})";
     }
-    await Task.Delay(1000); // be gentle with the website
+
+    try
+    {
+        report += $"\nAll-time L {await AllTimeLow(symbol)}";
+    }
+    catch (Exception ex)
+    {
+        report += $"\nAll-time L not available ({ex.Message})";
+    }
+
+    await Task.Delay(1000); // be gentle with the websites
 }
 
 await Send(report);
