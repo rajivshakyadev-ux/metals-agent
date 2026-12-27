@@ -1,0 +1,93 @@
+﻿using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+var http = new HttpClient();
+http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
+var token = Environment.GetEnvironmentVariable("TELEGRAM_TOKEN");
+var chatId = Environment.GetEnvironmentVariable("TELEGRAM_CHAT_ID");
+
+// Symbol and EPS. Replace null with a value, e.g. 12.50m
+var stocks = new (string Symbol, decimal? Eps)[]
+{
+    ("HDL", 23.32m), ("GHL", 0.07m), ("NABIL", 33.89m),
+    ("NRIC", null), ("AKJCL", null), ("AKPL", null), ("BFC", null),
+    ("CGH", null), ("CIT", null), ("GBIME", null), ("HIDCL", null),
+    ("HLI", null), ("HRL", null), ("JBBL", null), ("JBLB", null),
+    ("JOSHI", null), ("KSBBL", null), ("MBJC", null), ("NHPC", null),
+    ("NTC", null), ("RADHI", null), ("SAGAR", null), ("SHL", null),
+    ("SPC", null), ("UPCL", null)
+};
+
+async Task Send(string message)
+{
+    var res = await http.PostAsJsonAsync(
+        $"https://api.telegram.org/bot{token}/sendMessage",
+        new { chat_id = chatId, text = message });
+    Console.WriteLine(res.IsSuccessStatusCode ? "Sent" : $"Failed: {res.StatusCode}");
+}
+
+// Gold and silver
+try
+{
+    var today = DateTime.UtcNow;
+    var fx = await http.GetFromJsonAsync<JsonElement>(
+        "https://www.nrb.org.np/api/forex/v1/rates?page=1&per_page=10" +
+        $"&from={today.AddDays(-7):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+
+    var usd = decimal.Parse(
+        fx.GetProperty("data").GetProperty("payload").EnumerateArray()
+          .OrderByDescending(d => d.GetProperty("date").GetString()).First()
+          .GetProperty("rates").EnumerateArray()
+          .First(r => r.GetProperty("currency").GetProperty("iso3").GetString() == "USD")
+          .GetProperty("sell").GetString()!,
+        CultureInfo.InvariantCulture);
+
+    async Task<decimal> Price(string s) =>
+        (await http.GetFromJsonAsync<JsonElement>($"https://api.gold-api.com/price/{s}"))
+        .GetProperty("price").GetDecimal();
+
+    var gold = await Price("XAU");
+    var silver = await Price("XAG");
+    const decimal tola = 11.6638m / 31.1035m;
+
+    await Send($"Gold and silver, {DateTime.Now:dd MMM yyyy}\n" +
+               $"Gold: about Rs {gold * tola * usd:N0}/tola\n" +
+               $"Silver: about Rs {silver * tola * usd:N0}/tola\n" +
+               "International estimate, not the FENEGOSIDA rate.");
+}
+catch (Exception ex)
+{
+    await Send($"Gold and silver not available: {ex.Message}");
+}
+
+// NEPSE
+var report = "NEPSE watchlist (52-week High / Low)";
+
+foreach (var (symbol, eps) in stocks)
+{
+    try
+    {
+        var html = await http.GetStringAsync(
+            $"https://www.sharesansar.com/company/{symbol.ToLower()}");
+        var page = Regex.Replace(WebUtility.HtmlDecode(
+            Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ");
+
+        var ltp = Regex.Match(page, @"Ltp:\s*([\d,.]+)", RegexOptions.IgnoreCase);
+        var range = Regex.Match(page,
+            @"52 Week High-Low\s*:\s*([\d,.]+)\s*-\s*([\d,.]+)", RegexOptions.IgnoreCase);
+        if (!ltp.Success || !range.Success) throw new Exception("data not found");
+
+        report += $"\n\n{symbol}: Rs {ltp.Groups[1].Value} | EPS {eps?.ToString() ?? "n/a"}" +
+                  $"\nH {range.Groups[1].Value} / L {range.Groups[2].Value}";
+    }
+    catch (Exception ex)
+    {
+        report += $"\n\n{symbol}: not available ({ex.Message})";
+    }
+    await Task.Delay(1000); // be gentle with the website
+}
+
+await Send(report);
