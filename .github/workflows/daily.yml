@@ -1,6 +1,8 @@
 name: daily
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 23 * * *'   # 23:17 UTC = 5:02 AM Nepal time
 jobs:
   send:
     runs-on: ubuntu-latest
