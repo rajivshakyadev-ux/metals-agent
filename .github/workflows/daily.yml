@@ -10,6 +10,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Check code
+        run: |
+          git log -1 --oneline
+          echo "Branch: $GITHUB_REF_NAME"
+          find . -name "*.cs" -not -path "*/obj/*"
+          find . -name "*.csproj"
+          grep -rn "SendNews\|NEWS VERSION" --include=*.cs . || echo "NO NEWS CODE FOUND"
       - run: dotnet run -c Release
         env:
           TZ: Asia/Kathmandu
