@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 var http = new HttpClient();
 http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
@@ -28,6 +29,33 @@ async Task Send(string message)
         new { chat_id = chatId, text = message });
     Console.WriteLine(res.IsSuccessStatusCode ? "Sent" : $"Failed: {res.StatusCode}");
 }
+
+// News
+async Task SendNews(string title, string url)
+{
+    try
+    {
+        var xml = await http.GetStringAsync(url);
+        var items = XDocument.Parse(xml.Trim())
+            .Descendants("item")
+            .Take(5)
+            .Select((x, i) =>
+                $"{i + 1}. {((string?)x.Element("title"))?.Trim()}\n" +
+                $"{((string?)x.Element("link"))?.Trim()}")
+            .ToList();
+
+        if (items.Count == 0) throw new Exception("no news found");
+
+        await Send($"{title}\n\n{string.Join("\n\n", items)}");
+    }
+    catch (Exception ex)
+    {
+        await Send($"{title} not available: {ex.Message}");
+    }
+}
+
+await SendNews("Top 5 World News", "https://feeds.bbci.co.uk/news/world/rss.xml");
+await SendNews("Top 5 Nepal News", "https://english.onlinekhabar.com/feed");
 
 // Gold and silver
 try
