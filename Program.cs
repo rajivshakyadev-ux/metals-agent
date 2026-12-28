@@ -54,8 +54,10 @@ async Task SendNews(string title, string url)
     }
 }
 
+Console.WriteLine("NEWS VERSION");
 await SendNews("Top 5 World News", "https://feeds.bbci.co.uk/news/world/rss.xml");
 await SendNews("Top 5 Nepal News", "https://english.onlinekhabar.com/feed");
+
 
 // Gold and silver
 try
