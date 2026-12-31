@@ -1,23 +1,23 @@
 name: daily
+
 on:
-  workflow_dispatch:
+  schedule:
+    - cron: '15 0 * * *'   # 00:15 UTC = 6:00 AM Nepal time
+  workflow_dispatch:        # manual "Run workflow" button
+
 jobs:
   send:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Check code
-        run: |
-          git log -1 --oneline
-          echo "Branch: $GITHUB_REF_NAME"
-          find . -name "*.cs" -not -path "*/obj/*"
-          find . -name "*.csproj"
-          grep -rn "SendNews\|NEWS VERSION" --include=*.cs . || echo "NO NEWS CODE FOUND"
-      - run: dotnet run -c Release
+
+      - name: Send Telegram update
+        run: dotnet run -c Release
         env:
           TZ: Asia/Kathmandu
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
