@@ -27,7 +27,15 @@ async Task Send(string message)
     var res = await http.PostAsJsonAsync(
         $"https://api.telegram.org/bot{token}/sendMessage",
         new { chat_id = chatId, text = message });
-    Console.WriteLine(res.IsSuccessStatusCode ? "Sent" : $"Failed: {res.StatusCode}");
+
+    if (res.IsSuccessStatusCode)
+    {
+        Console.WriteLine("Sent");
+        return;
+    }
+
+    Console.WriteLine($"Failed: {res.StatusCode} {await res.Content.ReadAsStringAsync()}");
+    Environment.ExitCode = 1; // marks the run red, other messages still send
 }
 
 // News
